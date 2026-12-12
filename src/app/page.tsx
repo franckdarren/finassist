@@ -186,14 +186,12 @@ function Stat({
 }) {
   const color = tone === "forest" ? "text-forest" : tone === "danger" ? "text-danger" : "";
   // Trois cartes côte à côte sur mobile : la taille du montant suit la largeur de la carte (cqi)
-  // pour qu'un montant à 8 chiffres tienne ; l'unité est indiquée dans le titre.
+  // pour qu'un montant à 8 chiffres tienne, et l'unité passe sur sa propre ligne.
   return (
     <div className="@container min-w-0 rounded-2xl bg-surface px-3 py-3">
-      <p className="text-xs leading-tight text-muted">
-        {label}
-        {unit && ` (${unit})`}
-      </p>
+      <p className="text-xs leading-tight text-muted">{label}</p>
       <p className={`num mt-1 whitespace-nowrap text-[min(1rem,16cqi)] font-bold leading-tight ${color}`}>{value}</p>
+      {unit && <p className="text-[11px] leading-tight text-muted">{unit}</p>}
     </div>
   );
 }
