@@ -5,7 +5,7 @@ import { Settings, Sparkles, TrendingUp } from "lucide-react";
 import type { Category } from "@/db/schema";
 import type { MonthStats } from "@/lib/data";
 import { useApi, useBudgetMonth } from "@/lib/client";
-import { fcfa, fcfaShort, monthLabel, todayISO } from "@/lib/format";
+import { amount, CURRENCY_LABEL, fcfa, fcfaShort, monthLabel, todayISO } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
 import { TxRow } from "@/components/tx-row";
 import { Bar, Empty, ErrorNote } from "@/components/ui";
@@ -64,11 +64,12 @@ export default function Dashboard() {
 
       {s && (
         <section className="grid grid-cols-3 gap-2">
-          <Stat label="Revenus" value={fcfa(s.income)} tone="forest" />
-          <Stat label="Solde" value={fcfa(s.balance)} tone={s.balance < 0 ? "danger" : "ink"} />
+          <Stat label="Revenus" value={amount(s.income)} unit={CURRENCY_LABEL} tone="forest" />
+          <Stat label="Solde" value={amount(s.balance)} unit={CURRENCY_LABEL} tone={s.balance < 0 ? "danger" : "ink"} />
           <Stat
             label={isCurrent ? "Projection" : "Opérations"}
-            value={isCurrent ? fcfa(s.projectedExpense) : String(s.count)}
+            value={isCurrent ? amount(s.projectedExpense) : String(s.count)}
+            unit={isCurrent ? CURRENCY_LABEL : undefined}
             tone={isCurrent && reference && s.projectedExpense > reference ? "danger" : "ink"}
           />
         </section>
@@ -172,12 +173,25 @@ export default function Dashboard() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone: "forest" | "danger" | "ink" }) {
+function Stat({
+  label,
+  value,
+  unit,
+  tone,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  tone: "forest" | "danger" | "ink";
+}) {
   const color = tone === "forest" ? "text-forest" : tone === "danger" ? "text-danger" : "";
+  // Trois cartes côte à côte sur mobile : la taille du montant suit la largeur de la carte (cqi)
+  // pour qu'un montant à 8 chiffres tienne, et l'unité passe sur sa propre ligne.
   return (
-    <div className="rounded-2xl bg-surface px-3 py-3">
+    <div className="@container min-w-0 rounded-2xl bg-surface px-3 py-3">
       <p className="text-xs leading-tight text-muted">{label}</p>
-      <p className={`num mt-1 whitespace-nowrap text-[14px] font-bold leading-tight ${color}`}>{value}</p>
+      <p className={`num mt-1 whitespace-nowrap text-[length:min(1rem,16cqi)] font-bold leading-tight ${color}`}>{value}</p>
+      {unit && <p className="text-[11px] leading-tight text-muted">{unit}</p>}
     </div>
   );
 }

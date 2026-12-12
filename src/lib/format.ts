@@ -4,11 +4,17 @@ export const CURRENCY = process.env.NEXT_PUBLIC_CURRENCY || "XAF";
 
 const moneyFmt = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 
+export const CURRENCY_LABEL = CURRENCY === "XAF" ? "FCFA" : CURRENCY;
+
 /** 125000 -> "125 000 FCFA" */
 export function fcfa(n: number | null | undefined): string {
+  return `${amount(n)} ${CURRENCY_LABEL}`;
+}
+
+/** 125000 -> "125 000" (sans unité, quand l'unité est affichée à part) */
+export function amount(n: number | null | undefined): string {
   const v = Math.round(Number(n ?? 0));
-  const label = CURRENCY === "XAF" ? "FCFA" : CURRENCY;
-  return `${moneyFmt.format(v).replace(/ | /g, " ")} ${label}`;
+  return moneyFmt.format(v).replace(/ | /g, " ");
 }
 
 /** Version courte pour les graphiques : 1,2 M / 350 k */
