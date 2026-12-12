@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { currentMonth } from "./format";
 
 const CHANGED = "fina:changed";
 
@@ -51,6 +52,20 @@ export function useApi<T>(url: string | null) {
   }, [load]);
 
   return { data, error, loading, reload: load, setData };
+}
+
+/**
+ * Mois (période budgétaire) affiché par un écran. Tant que le jour de début n'est pas connu,
+ * `month` vaut null : l'écran attend au lieu d'afficher le mauvais mois (ex. du 25 au 31).
+ */
+export function useBudgetMonth() {
+  const { data, error } = useApi<{ monthStartDay?: number }>("/api/settings");
+  const startDay = data?.monthStartDay ?? 1;
+  const [chosen, setMonth] = useState<string | null>(null);
+  const current = currentMonth(startDay);
+  // Réglages illisibles : on retombe sur le mois civil plutôt que de bloquer l'écran.
+  const month = data || error ? (chosen ?? current) : null;
+  return { month, setMonth, startDay, current };
 }
 
 /** Lit une réponse texte streamée et appelle onChunk avec le texte cumulé. */

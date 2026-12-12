@@ -1,12 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
 import { Bar as RBar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { Settings, Sparkles, TrendingUp } from "lucide-react";
 import type { Category } from "@/db/schema";
 import type { MonthStats } from "@/lib/data";
-import { useApi } from "@/lib/client";
-import { currentMonth, fcfa, fcfaShort, monthLabel, todayISO } from "@/lib/format";
+import { useApi, useBudgetMonth } from "@/lib/client";
+import { fcfa, fcfaShort, monthLabel, todayISO } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
 import { TxRow } from "@/components/tx-row";
 import { Bar, Empty, ErrorNote } from "@/components/ui";
@@ -15,8 +14,8 @@ import { useShell } from "@/components/app-shell";
 type Settings = { firstName: string; expectedIncome: number; savingsGoal: number };
 
 export default function Dashboard() {
-  const [month, setMonth] = useState(currentMonth());
-  const { data: s, error } = useApi<MonthStats>(`/api/stats?month=${month}`);
+  const { month, setMonth, startDay, current } = useBudgetMonth();
+  const { data: s, error } = useApi<MonthStats>(month ? `/api/stats?month=${month}` : null);
   const { data: cats } = useApi<Category[]>("/api/categories?all=1");
   const { data: settings } = useApi<Settings>("/api/settings");
   const { openAdd } = useShell();
@@ -24,7 +23,7 @@ export default function Dashboard() {
   const cat = (id: number | null) => cats?.find((c) => c.id === id);
   const reference = s ? s.totalBudget || settings?.expectedIncome || s.income || 0 : 0;
   const remaining = reference - (s?.expense ?? 0);
-  const isCurrent = month === currentMonth();
+  const isCurrent = month === current;
 
   return (
     <div className="space-y-6">
@@ -38,14 +37,14 @@ export default function Dashboard() {
             <Settings size={18} />
           </Link>
         </div>
-        <MonthPicker value={month} onChange={setMonth} />
+        {month && <MonthPicker value={month} onChange={setMonth} current={current} startDay={startDay} />}
       </header>
 
       {error && <ErrorNote>{error}</ErrorNote>}
 
       {/* Bloc principal : dépensé + ruban des jours */}
       <section className="rounded-[2rem] bg-forest px-5 pb-5 pt-6 text-paper">
-        <p className="text-sm opacity-80">Dépensé en {monthLabel(month).split(" ")[0]}</p>
+        <p className="text-sm opacity-80">Dépensé en {month ? monthLabel(month).split(" ")[0] : "…"}</p>
         <p className="num mt-1 text-[2.6rem] font-extrabold leading-none">{s ? fcfa(s.expense) : "…"}</p>
         {s && reference > 0 && (
           <p className="mt-2 text-sm opacity-90">
@@ -204,9 +203,10 @@ function DayRibbon({ daily }: { daily: MonthStats["daily"] }) {
         })}
       </div>
       <div className="mt-1.5 flex justify-between text-[10px] opacity-70">
-        <span>1</span>
-        <span>{Math.ceil(daily.length / 2)}</span>
-        <span>{daily.length}</span>
+        {/* Numéros de jour réels : la période peut commencer le 25 et finir le 24 */}
+        <span>{daily[0]?.day}</span>
+        <span>{daily[Math.floor(daily.length / 2)]?.day}</span>
+        <span>{daily[daily.length - 1]?.day}</span>
       </div>
     </div>
   );

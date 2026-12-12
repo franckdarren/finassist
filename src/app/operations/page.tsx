@@ -2,25 +2,25 @@
 import { useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
 import type { Category, Transaction } from "@/db/schema";
-import { useApi } from "@/lib/client";
-import { currentMonth, dayLabel, fcfa, monthRange } from "@/lib/format";
+import { useApi, useBudgetMonth } from "@/lib/client";
+import { dayLabel, fcfa, monthRange } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
 import { TxRow } from "@/components/tx-row";
 import { Empty, ErrorNote, Segmented } from "@/components/ui";
 import { useShell } from "@/components/app-shell";
 
 export default function OperationsPage() {
-  const [month, setMonth] = useState(currentMonth());
+  const { month, setMonth, startDay, current } = useBudgetMonth();
   const [type, setType] = useState<"all" | "expense" | "income">("all");
   const [categoryId, setCategoryId] = useState("");
   const [q, setQ] = useState("");
   const { openAdd } = useShell();
 
-  const { from, to } = monthRange(month);
+  const { from, to } = monthRange(month ?? current, startDay);
   const params = new URLSearchParams({ from, to });
   if (type !== "all") params.set("type", type);
   if (categoryId) params.set("categoryId", categoryId);
-  const { data: txs, error, loading } = useApi<Transaction[]>(`/api/transactions?${params}`);
+  const { data: txs, error, loading } = useApi<Transaction[]>(month ? `/api/transactions?${params}` : null);
   const { data: cats } = useApi<Category[]>("/api/categories?all=1");
 
   const filtered = useMemo(() => {
@@ -45,7 +45,7 @@ export default function OperationsPage() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-2xl font-extrabold">Opérations</h1>
-        <MonthPicker value={month} onChange={setMonth} />
+        {month && <MonthPicker value={month} onChange={setMonth} current={current} startDay={startDay} />}
       </header>
 
       <div className="space-y-3">

@@ -4,8 +4,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { History, Loader2, Send, Trash2 } from "lucide-react";
 import type { AiReport } from "@/db/schema";
-import { api, streamPost, useApi } from "@/lib/client";
-import { currentMonth, monthLabel } from "@/lib/format";
+import { api, streamPost, useApi, useBudgetMonth } from "@/lib/client";
+import { monthLabel } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
 import { ErrorNote } from "@/components/ui";
 
@@ -22,7 +22,7 @@ const KIND_LABEL: Record<string, string> = { bilan: "Bilan", prevision: "Prévis
 type Msg = { role: "user" | "model"; text: string };
 
 export default function AssistantPage() {
-  const [month, setMonth] = useState(currentMonth());
+  const { month, setMonth, startDay, current } = useBudgetMonth();
   const [report, setReport] = useState<{ kind: Kind; text: string; model: string | null } | null>(null);
   const [running, setRunning] = useState<Kind | "chat" | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -34,6 +34,7 @@ export default function AssistantPage() {
   const started = useRef(false);
 
   async function run(kind: Kind) {
+    if (!month) return; // période pas encore connue
     setErr(null);
     setRunning(kind);
     setReport({ kind, text: "", model: null });
@@ -53,7 +54,7 @@ export default function AssistantPage() {
   async function ask(e?: React.FormEvent) {
     e?.preventDefault();
     const q = input.trim();
-    if (!q || running) return;
+    if (!q || running || !month) return;
     const next: Msg[] = [...chat, { role: "user", text: q }];
     setChat([...next, { role: "model", text: "" }]);
     setInput("");
@@ -71,8 +72,9 @@ export default function AssistantPage() {
   }
 
   // Lancement direct depuis un lien (#bilan, #souhaits…)
+  // (attend que la période soit connue, sinon run() ne ferait rien)
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || !month) return;
     started.current = true;
     const h = window.location.hash.slice(1) as Kind;
     if (ACTIONS.some((a) => a.kind === h)) {
@@ -81,16 +83,16 @@ export default function AssistantPage() {
       run(h);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [month]);
 
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-extrabold">Fina, ton analyste</h1>
-          <p className="text-sm text-muted">Gemini lit tes chiffres de {monthLabel(month)} et te répond.</p>
+          <p className="text-sm text-muted">Gemini lit tes chiffres de {monthLabel(month ?? current)} et te répond.</p>
         </div>
-        <MonthPicker value={month} onChange={setMonth} />
+        {month && <MonthPicker value={month} onChange={setMonth} current={current} startDay={startDay} />}
       </header>
 
       <section className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -117,7 +119,7 @@ export default function AssistantPage() {
       {report && (
         <article ref={outRef} className="scroll-mt-4 rounded-3xl bg-surface p-5">
           <p className="mb-1 text-xs text-muted">
-            {KIND_LABEL[report.kind]} · {monthLabel(month)}
+            {KIND_LABEL[report.kind]} · {monthLabel(month ?? current)}
             {report.model ? ` · ${report.model}` : ""}
           </p>
           {report.text ? (

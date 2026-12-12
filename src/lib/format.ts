@@ -31,15 +31,52 @@ export function todayISO(offsetDays = 0): string {
   }).format(d);
 }
 
-export function currentMonth(): string {
-  return todayISO().slice(0, 7);
+/*
+ * Période budgétaire : un « mois » peut commencer un autre jour que le 1er (jour de paie).
+ * startDay ∈ [1, 28]. La période porte le nom du mois qui contient la majorité de ses jours :
+ *  - startDay ≤ 15 : le mois où elle commence (5 → « décembre » = 5 déc. → 4 janv.) ;
+ *  - startDay > 15 : le mois où elle finit (25 → « janvier » = 25 déc. → 24 janv.).
+ * startDay = 1 redonne le mois civil.
+ */
+export const MAX_START_DAY = 28;
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const isoToUTC = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+const utcToIso = (t: number) => new Date(t).toISOString().slice(0, 10);
+
+/** Nombre de jours de `from` à `to` inclus (dates AAAA-MM-JJ). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((isoToUTC(to) - isoToUTC(from)) / 86_400_000) + 1;
 }
 
-/** "2026-12" -> { from: "2026-12-01", to: "2026-12-31", days: 31 } */
-export function monthRange(month: string) {
-  const [y, m] = month.split("-").map(Number);
-  const days = new Date(y, m, 0).getDate();
-  return { from: `${month}-01`, to: `${month}-${String(days).padStart(2, "0")}`, days };
+/** Date AAAA-MM-JJ décalée de `delta` jours. */
+export function addDays(iso: string, delta: number): string {
+  return utcToIso(isoToUTC(iso) + delta * 86_400_000);
+}
+
+/** Période (AAAA-MM) qui contient la date donnée. */
+export function periodOf(iso: string, startDay = 1): string {
+  const ym = iso.slice(0, 7);
+  const anchor = Number(iso.slice(8, 10)) >= startDay ? ym : shiftMonth(ym, -1);
+  return startDay > 15 ? shiftMonth(anchor, 1) : anchor;
+}
+
+export function currentMonth(startDay = 1): string {
+  return periodOf(todayISO(), startDay);
+}
+
+/** "2027-01" (startDay 25) -> { from: "2026-12-25", to: "2027-01-24", days: 31 } ; startDay 1 = mois civil. */
+export function monthRange(month: string, startDay = 1) {
+  const anchor = startDay > 15 ? shiftMonth(month, -1) : month;
+  const from = `${anchor}-${pad2(startDay)}`;
+  const to = addDays(`${shiftMonth(anchor, 1)}-${pad2(startDay)}`, -1);
+  return { from, to, days: daysBetween(from, to) };
+}
+
+/** « 25 déc. → 24 janv. » */
+export function rangeLabel(from: string, to: string): string {
+  const f = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS_SHORT[Number(iso.slice(5, 7)) - 1]}`;
+  return `${f(from)} → ${f(to)}`;
 }
 
 export function shiftMonth(month: string, delta: number): string {

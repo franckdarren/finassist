@@ -3,11 +3,11 @@ import { useState } from "react";
 import { Archive, Check, Download, LogOut, Plus, RotateCcw } from "lucide-react";
 import type { Category } from "@/db/schema";
 import { api, notifyChanged, useApi } from "@/lib/client";
-import { fcfa } from "@/lib/format";
+import { fcfa, MAX_START_DAY } from "@/lib/format";
 import { ErrorNote, MoneyInput, Segmented, Sheet } from "@/components/ui";
 import { useShell } from "@/components/app-shell";
 
-type Settings = { firstName: string; expectedIncome: number; savingsGoal: number };
+type Settings = { firstName: string; expectedIncome: number; savingsGoal: number; monthStartDay: number };
 
 export default function SettingsPage() {
   const { data: settings } = useApi<Settings>("/api/settings");
@@ -96,10 +96,11 @@ export default function SettingsPage() {
 
 function ProfileForm({ initial }: { initial: Settings }) {
   const { toast } = useShell();
-  const [f, setF] = useState<{ firstName: string; expectedIncome: number | ""; savingsGoal: number | "" }>({
+  const [f, setF] = useState<{ firstName: string; expectedIncome: number | ""; savingsGoal: number | ""; monthStartDay: number }>({
     firstName: initial.firstName,
     expectedIncome: initial.expectedIncome || "",
     savingsGoal: initial.savingsGoal || "",
+    monthStartDay: initial.monthStartDay || 1,
   });
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -127,6 +128,25 @@ function ProfileForm({ initial }: { initial: Settings }) {
         </label>
       </div>
       <p className="text-xs text-muted">Fina s&apos;en sert pour les prévisions et le plan d&apos;achats.</p>
+      <label className="block">
+        <span className="mb-1 block text-sm font-semibold text-muted">Début du mois budgétaire</span>
+        <select
+          className="field"
+          value={f.monthStartDay}
+          onChange={(e) => setF({ ...f, monthStartDay: Number(e.target.value) })}
+        >
+          {Array.from({ length: MAX_START_DAY }, (_, i) => i + 1).map((d) => (
+            <option key={d} value={d}>
+              {d === 1 ? "Le 1er (mois civil)" : `Le ${d} du mois`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-muted">
+        {f.monthStartDay === 1
+          ? "Chaque mois va du 1er au dernier jour."
+          : `Mets ton jour de paie : ${f.monthStartDay > 15 ? `« janvier » ira du ${f.monthStartDay} décembre au ${f.monthStartDay - 1} janvier` : `« janvier » ira du ${f.monthStartDay} janvier au ${f.monthStartDay - 1} février`}.`}
+      </p>
       <button className="btn btn-primary" disabled={busy} onClick={save}>
         <Check size={18} /> Enregistrer
       </button>

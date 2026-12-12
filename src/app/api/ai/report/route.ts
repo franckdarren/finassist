@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { body, handler } from "@/lib/api";
-import { buildAiContext } from "@/lib/data";
+import { buildAiContext, getSettings } from "@/lib/data";
 import { streamText, textStreamResponse } from "@/lib/gemini";
 import { currentMonth, monthLabel } from "@/lib/format";
 import { getDb, schema } from "@/db";
@@ -41,8 +41,9 @@ export const POST = handler(async (req: Request) => {
       month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
     }),
   );
-  const ctx = await buildAiContext(month ?? currentMonth());
-  const prompt = `${KINDS[kind](monthLabel(month ?? currentMonth()))}
+  const period = month ?? currentMonth((await getSettings()).monthStartDay);
+  const ctx = await buildAiContext(period);
+  const prompt = `${KINDS[kind](monthLabel(period))}
 
 Données (JSON) :
 ${JSON.stringify(ctx)}`;
@@ -51,7 +52,7 @@ ${JSON.stringify(ctx)}`;
   return textStreamResponse(
     stream,
     async (full) => {
-      if (full.trim()) await getDb().insert(schema.aiReports).values({ kind, period: month ?? currentMonth(), content: full, model });
+      if (full.trim()) await getDb().insert(schema.aiReports).values({ kind, period, content: full, model });
     },
     { "X-Model": model },
   );

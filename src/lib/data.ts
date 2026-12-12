@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, lte, sql, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { DEFAULT_CATEGORIES } from "./default-categories";
-import { monthRange, shiftMonth, todayISO } from "./format";
+import { addDays, daysBetween, MAX_START_DAY, monthRange, shiftMonth, todayISO } from "./format";
 
 const { categories, transactions, wishes, settings } = schema;
 
@@ -41,15 +41,24 @@ export type AppSettings = {
   firstName: string;
   expectedIncome: number; // revenu mensuel attendu
   savingsGoal: number; // objectif d'épargne mensuel
+  monthStartDay: number; // jour de début du mois budgétaire (1 = mois civil, 25 = jour de paie…)
 };
 
-export const DEFAULT_SETTINGS: AppSettings = { firstName: "", expectedIncome: 0, savingsGoal: 0 };
+export const DEFAULT_SETTINGS: AppSettings = { firstName: "", expectedIncome: 0, savingsGoal: 0, monthStartDay: 1 };
 
 export async function getSettings(): Promise<AppSettings> {
   const rows = await getDb().select().from(settings);
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) out[r.key] = r.value;
-  return out as AppSettings;
+  const s = out as AppSettings;
+  const day = Number(s.monthStartDay);
+  return { ...s, monthStartDay: Number.isInteger(day) && day >= 1 && day <= MAX_START_DAY ? day : 1 };
+}
+
+/** Période AAAA-MM d'une date en SQL, cohérente avec periodOf() de format.ts. */
+function periodSql(startDay: number) {
+  const shift = startDay > 15 ? 1 : 0;
+  return sql<string>`to_char((${transactions.date}::date - ${startDay - 1}::int) + ${shift}::int * interval '1 month', 'YYYY-MM')`;
 }
 
 export async function saveSettings(patch: Partial<AppSettings>) {
@@ -70,7 +79,9 @@ const num = (v: unknown) => Number(v ?? 0);
 export async function monthStats(month: string) {
   await ensureSeeded();
   const db = getDb();
-  const { from, to, days } = monthRange(month);
+  const { monthStartDay: startDay } = await getSettings();
+  const { from, to, days } = monthRange(month, startDay);
+  const period = periodSql(startDay);
   const inMonth = and(gte(transactions.date, from), lte(transactions.date, to));
 
   const [totals] = await db
@@ -131,20 +142,20 @@ export async function monthStats(month: string) {
     .groupBy(transactions.date)
     .orderBy(asc(transactions.date));
   const daily = Array.from({ length: days }, (_, i) => {
-    const d = `${month}-${String(i + 1).padStart(2, "0")}`;
-    return { date: d, day: i + 1, expense: num(dailyRows.find((r) => r.date === d)?.total) };
+    const d = addDays(from, i);
+    return { date: d, day: Number(d.slice(8, 10)), expense: num(dailyRows.find((r) => r.date === d)?.total) };
   });
 
   // Tendance 6 derniers mois
   const startMonth = shiftMonth(month, -5);
   const trendRows = await db
     .select({
-      month: sql<string>`to_char(${transactions.date}::date, 'YYYY-MM')`,
+      month: period,
       type: transactions.type,
       total: sql<string>`sum(${transactions.amount})`,
     })
     .from(transactions)
-    .where(and(gte(transactions.date, `${startMonth}-01`), lte(transactions.date, to)))
+    .where(and(gte(transactions.date, monthRange(startMonth, startDay).from), lte(transactions.date, to)))
     .groupBy(sql`1`, transactions.type);
   const trend = Array.from({ length: 6 }, (_, i) => {
     const m = shiftMonth(startMonth, i);
@@ -168,15 +179,15 @@ export async function monthStats(month: string) {
 
   // Progression dans le mois (pour la projection)
   const today = todayISO();
-  const elapsedDays = today < from ? 0 : today > to ? days : Number(today.slice(8, 10));
+  const elapsedDays = today < from ? 0 : today > to ? days : daysBetween(from, today);
   const expense = num(totals.expense);
 
   // Moyenne par catégorie des 3 mois précédents (mois avec données)
-  const prevFrom = `${shiftMonth(month, -3)}-01`;
-  const prevTo = monthRange(shiftMonth(month, -1)).to;
+  const prevFrom = monthRange(shiftMonth(month, -3), startDay).from;
+  const prevTo = addDays(from, -1);
   const prevRows = await db
     .select({
-      month: sql<string>`to_char(${transactions.date}::date, 'YYYY-MM')`,
+      month: period,
       categoryId: transactions.categoryId,
       total: sql<string>`sum(${transactions.amount})`,
     })
@@ -216,6 +227,9 @@ export async function monthStats(month: string) {
 
   return {
     month,
+    startDay,
+    from,
+    to,
     days,
     elapsedDays,
     expense,
@@ -242,15 +256,15 @@ export async function buildAiContext(month: string) {
 
   // Historique par catégorie sur les 6 mois précédents (hors mois courant)
   const histStart = shiftMonth(month, -6);
-  const histEnd = monthRange(shiftMonth(month, -1)).to;
+  const histEnd = addDays(stats.from, -1);
   const histRows = await db
     .select({
-      month: sql<string>`to_char(${transactions.date}::date, 'YYYY-MM')`,
+      month: periodSql(stats.startDay),
       categoryId: transactions.categoryId,
       total: sql<string>`sum(${transactions.amount})`,
     })
     .from(transactions)
-    .where(and(eq(transactions.type, "expense"), gte(transactions.date, `${histStart}-01`), lte(transactions.date, histEnd)))
+    .where(and(eq(transactions.type, "expense"), gte(transactions.date, monthRange(histStart, stats.startDay).from), lte(transactions.date, histEnd)))
     .groupBy(sql`1`, transactions.categoryId);
 
   const months = Array.from({ length: 6 }, (_, i) => shiftMonth(histStart, i));
@@ -274,7 +288,7 @@ export async function buildAiContext(month: string) {
     };
   });
 
-  const { from, to } = monthRange(month);
+  const { from, to } = stats;
   const biggest = await db
     .select()
     .from(transactions)
@@ -301,6 +315,8 @@ export async function buildAiContext(month: string) {
     devise: "FCFA (XAF)",
     date_du_jour: todayISO(),
     mois_analyse: month,
+    // Le « mois » est une période budgétaire qui peut commencer au jour de paie (ex. 25 déc. → 24 janv.)
+    periode_du_mois: { du: stats.from, au: stats.to, jour_de_debut: stats.startDay },
     jours_ecoules: stats.elapsedDays,
     jours_dans_le_mois: stats.days,
     reglages: {

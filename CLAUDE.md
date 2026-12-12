@@ -54,3 +54,8 @@ Lire `AGENTS.md` : cette version de Next diffère des connaissances d'entraînem
 **PWA** : `src/app/manifest.ts` + `public/sw.js` (cache de la coque et des assets `/_next/static/`, jamais `/api/`). Incrémenter `VERSION` dans `sw.js` si la liste `SHELL` ou la stratégie de cache change. Les routes publiques (login, offline, assets PWA) sont exclues dans le `matcher` de `src/proxy.ts` : y ajouter toute nouvelle ressource qui doit rester accessible sans session.
 
 **Formatage partagé** : `src/lib/format.ts` (client + serveur) — `fcfa()`, `todayISO()` (respecte `NEXT_PUBLIC_TIMEZONE`), `monthRange()`, `shiftMonth()`, libellés de mois, moyens de paiement locaux (Airtel/Moov Money…), priorités et statuts de souhaits. Utiliser ces helpers plutôt que `new Date().toISOString()` pour « aujourd'hui ».
+
+**Mois = période budgétaire** : le réglage `monthStartDay` (1–28, défaut 1 = mois civil, stocké dans `settings`) fait commencer le « mois » au jour de paie. La période porte le nom du mois qui contient la majorité de ses jours (25 → « janvier » = 25 déc. → 24 janv.). Ne jamais construire une plage avec `${month}-01` ni grouper par `to_char(date, 'YYYY-MM')` :
+- plages : `monthRange(month, startDay)`, période d'une date : `periodOf(date, startDay)`, période en cours : `currentMonth(startDay)` ;
+- SQL : `periodSql(startDay)` dans `data.ts` (même résultat que `periodOf`, vérifié sur 3 ans) ;
+- écrans : `useBudgetMonth()` (`src/lib/client.ts`) renvoie `month = null` tant que les réglages ne sont pas chargés ; passer `current` et `startDay` à `MonthPicker`.
