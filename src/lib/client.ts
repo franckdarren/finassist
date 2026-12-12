@@ -1,0 +1,77 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+
+const CHANGED = "fina:changed";
+
+/** Signale aux écrans qu'il faut recharger leurs données. */
+export function notifyChanged() {
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+export async function api<T = unknown>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  const res = await fetch(url, {
+    ...rest,
+    headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...rest.headers },
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  });
+  if (res.status === 401) {
+    window.location.href = "/login?next=" + encodeURIComponent(window.location.pathname);
+    throw new Error("Session expirée");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data as { error?: string })?.error || `Erreur ${res.status}`);
+  return data as T;
+}
+
+export function useApi<T>(url: string | null) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    if (!url) return;
+    setLoading(true);
+    try {
+      setData(await api<T>(url));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      setLoading(false);
+    }
+  }, [url]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement initial
+    load();
+    const on = () => load();
+    window.addEventListener(CHANGED, on);
+    return () => window.removeEventListener(CHANGED, on);
+  }, [load]);
+
+  return { data, error, loading, reload: load, setData };
+}
+
+/** Lit une réponse texte streamée et appelle onChunk avec le texte cumulé. */
+export async function streamPost(url: string, json: unknown, onChunk: (full: string) => void): Promise<{ text: string; model: string | null }> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(json) });
+  if (res.status === 401) {
+    window.location.href = "/login";
+    throw new Error("Session expirée");
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => null);
+    throw new Error((data as { error?: string })?.error || `Erreur ${res.status}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let full = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    full += decoder.decode(value, { stream: true });
+    onChunk(full);
+  }
+  return { text: full, model: res.headers.get("X-Model") };
+}

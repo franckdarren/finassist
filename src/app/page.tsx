@@ -1,69 +1,208 @@
-import Image from "next/image";
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { Bar as RBar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
+import { Settings, Sparkles, TrendingUp } from "lucide-react";
+import type { Category } from "@/db/schema";
+import type { MonthStats } from "@/lib/data";
+import { useApi } from "@/lib/client";
+import { currentMonth, fcfa, fcfaShort, monthLabel, todayISO } from "@/lib/format";
+import { MonthPicker } from "@/components/month-picker";
+import { TxRow } from "@/components/tx-row";
+import { Bar, Empty, ErrorNote } from "@/components/ui";
+import { useShell } from "@/components/app-shell";
 
-export default function Home() {
+type Settings = { firstName: string; expectedIncome: number; savingsGoal: number };
+
+export default function Dashboard() {
+  const [month, setMonth] = useState(currentMonth());
+  const { data: s, error } = useApi<MonthStats>(`/api/stats?month=${month}`);
+  const { data: cats } = useApi<Category[]>("/api/categories?all=1");
+  const { data: settings } = useApi<Settings>("/api/settings");
+  const { openAdd } = useShell();
+
+  const cat = (id: number | null) => cats?.find((c) => c.id === id);
+  const reference = s ? s.totalBudget || settings?.expectedIncome || s.income || 0 : 0;
+  const remaining = reference - (s?.expense ?? 0);
+  const isCurrent = month === currentMonth();
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+    <div className="space-y-6">
+      <header className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="font-heading text-3xl font-extrabold tracking-tight text-forest">
+            <span className="md:hidden">fina</span>
+            <span className="hidden md:inline">{settings?.firstName ? `Bonjour ${settings.firstName}` : "Tableau de bord"}</span>
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <Link href="/reglages" aria-label="Réglages" className="rounded-full border border-line bg-surface p-2.5 md:hidden">
+            <Settings size={18} />
+          </Link>
+        </div>
+        <MonthPicker value={month} onChange={setMonth} />
+      </header>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      {/* Bloc principal : dépensé + ruban des jours */}
+      <section className="rounded-[2rem] bg-forest px-5 pb-5 pt-6 text-paper">
+        <p className="text-sm opacity-80">Dépensé en {monthLabel(month).split(" ")[0]}</p>
+        <p className="num mt-1 text-[2.6rem] font-extrabold leading-none">{s ? fcfa(s.expense) : "…"}</p>
+        {s && reference > 0 && (
+          <p className="mt-2 text-sm opacity-90">
+            {remaining >= 0 ? (
+              <>
+                Il reste <strong className="num">{fcfa(remaining)}</strong> sur {s.totalBudget ? "ton budget" : "tes revenus"}
+              </>
+            ) : (
+              <>
+                Dépassement de <strong className="num">{fcfa(-remaining)}</strong> sur {s.totalBudget ? "ton budget" : "tes revenus"}
+              </>
+            )}
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+        )}
+        {s && <DayRibbon daily={s.daily} />}
+      </section>
+
+      {s && (
+        <section className="grid grid-cols-3 gap-2">
+          <Stat label="Revenus" value={fcfa(s.income)} tone="forest" />
+          <Stat label="Solde" value={fcfa(s.balance)} tone={s.balance < 0 ? "danger" : "ink"} />
+          <Stat
+            label={isCurrent ? "Projection" : "Opérations"}
+            value={isCurrent ? fcfa(s.projectedExpense) : String(s.count)}
+            tone={isCurrent && reference && s.projectedExpense > reference ? "danger" : "ink"}
+          />
+        </section>
+      )}
+
+      <Link
+        href="/assistant#bilan"
+        className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3.5 hover:border-lagoon"
+      >
+        <span className="grid h-10 w-10 place-items-center rounded-2xl bg-lagoon/15 text-lagoon">
+          <Sparkles size={20} />
+        </span>
+        <span className="flex-1">
+          <span className="block font-semibold">Demander le bilan à Fina</span>
+          <span className="block text-sm text-muted">Analyse, prévisions et conseils par Gemini</span>
+        </span>
+      </Link>
+
+      {s && s.count === 0 && (
+        <Empty icon="🌱" title="Aucune opération ce mois-ci">
+          <button className="btn btn-primary mt-4" onClick={() => openAdd()}>
+            Ajouter ma première dépense
+          </button>
+        </Empty>
+      )}
+
+      {s && s.byCategory.length > 0 && (
+        <section>
+          <h2 className="mb-3 font-heading text-lg font-bold">Par catégorie</h2>
+          <ul className="space-y-3 rounded-3xl bg-surface p-4">
+            {s.byCategory.map((b) => (
+              <li key={b.categoryId ?? "none"}>
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <span className="truncate font-medium">
+                    <span className="mr-1.5">{b.icon}</span>
+                    {b.name}
+                  </span>
+                  <span className="num shrink-0 text-sm">
+                    <strong>{fcfa(b.spent)}</strong>
+                    {b.budget ? <span className="text-muted"> / {fcfaShort(b.budget)}</span> : null}
+                  </span>
+                </div>
+                <Bar value={b.spent} max={b.budget || s.expense} color={b.color} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {s && s.trend.some((t) => t.expense || t.income) && (
+        <section>
+          <h2 className="mb-3 flex items-center gap-2 font-heading text-lg font-bold">
+            <TrendingUp size={18} /> 6 derniers mois
+          </h2>
+          <div className="h-48 rounded-3xl bg-surface p-3">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={s.trend.map((t) => ({ ...t, label: monthLabel(t.month, true) }))} barGap={2}>
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "var(--muted)" }} />
+                <Tooltip
+                  cursor={{ fill: "var(--line)", opacity: 0.4 }}
+                  formatter={(v, n) => [fcfa(Number(v)), n === "expense" ? "Dépenses" : "Revenus"]}
+                  contentStyle={{ borderRadius: 12, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--ink)" }}
+                />
+                <RBar dataKey="income" fill="var(--lagoon)" radius={[6, 6, 0, 0]} />
+                <RBar dataKey="expense" fill="var(--forest)" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="mt-2 flex gap-4 text-xs text-muted">
+            <span className="flex items-center gap-1.5">
+              <i className="h-2.5 w-2.5 rounded-sm bg-forest" /> Dépenses
+            </span>
+            <span className="flex items-center gap-1.5">
+              <i className="h-2.5 w-2.5 rounded-sm bg-lagoon" /> Revenus
+            </span>
+          </p>
+        </section>
+      )}
+
+      {s && s.recent.length > 0 && (
+        <section>
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="font-heading text-lg font-bold">Dernières opérations</h2>
+            <Link href="/operations" className="text-sm font-semibold text-lagoon">
+              Tout voir
+            </Link>
+          </div>
+          <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface">
+            {s.recent.map((t) => (
+              <TxRow key={t.id} t={t} cat={cat(t.categoryId)} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, tone }: { label: string; value: string; tone: "forest" | "danger" | "ink" }) {
+  const color = tone === "forest" ? "text-forest" : tone === "danger" ? "text-danger" : "";
+  return (
+    <div className="rounded-2xl bg-surface px-3 py-3">
+      <p className="text-xs leading-tight text-muted">{label}</p>
+      <p className={`num mt-1 whitespace-nowrap text-[14px] font-bold leading-tight ${color}`}>{value}</p>
+    </div>
+  );
+}
+
+/** Ruban du mois : une colonne par jour, hauteur proportionnelle à la dépense. */
+function DayRibbon({ daily }: { daily: MonthStats["daily"] }) {
+  const max = Math.max(...daily.map((d) => d.expense), 1);
+  const today = todayISO();
+  return (
+    <div className="mt-5" aria-label="Dépenses jour par jour">
+      <div className="flex h-14 items-end gap-[3px]">
+        {daily.map((d) => {
+          const future = d.date > today;
+          const h = d.expense ? Math.max(10, (d.expense / max) * 100) : 4;
+          return (
+            <div
+              key={d.date}
+              title={`${d.day} : ${fcfa(d.expense)}`}
+              className={`flex-1 rounded-[3px] ${d.date === today ? "bg-amber" : future ? "bg-paper/15" : "bg-paper/70"}`}
+              style={{ height: `${future ? 4 : h}%` }}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 flex justify-between text-[10px] opacity-70">
+        <span>1</span>
+        <span>{Math.ceil(daily.length / 2)}</span>
+        <span>{daily.length}</span>
+      </div>
     </div>
   );
 }
