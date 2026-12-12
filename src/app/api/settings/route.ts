@@ -13,6 +13,7 @@ export const PUT = handler(async (req: Request) => {
       expectedIncome: z.coerce.number().int().min(0).optional(),
       savingsGoal: z.coerce.number().int().min(0).optional(),
       monthStartDay: z.coerce.number().int().min(1).max(MAX_START_DAY).optional(),
+      openingBalance: z.coerce.number().int().min(0).optional(),
     }),
   );
   return Response.json(await saveSettings(patch));

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, lte, sql, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, lte, sql, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { DEFAULT_CATEGORIES } from "./default-categories";
 import { addDays, currentMonth, daysBetween, MAX_START_DAY, monthRange, shiftMonth, todayISO } from "./format";
@@ -42,9 +42,10 @@ export type AppSettings = {
   expectedIncome: number; // revenu mensuel attendu
   savingsGoal: number; // objectif d'épargne mensuel
   monthStartDay: number; // jour de début du mois budgétaire (1 = mois civil, 25 = jour de paie…)
+  openingBalance: number; // argent disponible avant la première opération saisie
 };
 
-export const DEFAULT_SETTINGS: AppSettings = { firstName: "", expectedIncome: 0, savingsGoal: 0, monthStartDay: 1 };
+export const DEFAULT_SETTINGS: AppSettings = { firstName: "", expectedIncome: 0, savingsGoal: 0, monthStartDay: 1, openingBalance: 0 };
 
 export async function getSettings(): Promise<AppSettings> {
   const rows = await getDb().select().from(settings);
@@ -52,7 +53,12 @@ export async function getSettings(): Promise<AppSettings> {
   for (const r of rows) out[r.key] = r.value;
   const s = out as AppSettings;
   const day = Number(s.monthStartDay);
-  return { ...s, monthStartDay: Number.isInteger(day) && day >= 1 && day <= MAX_START_DAY ? day : 1 };
+  const opening = Number(s.openingBalance);
+  return {
+    ...s,
+    monthStartDay: Number.isInteger(day) && day >= 1 && day <= MAX_START_DAY ? day : 1,
+    openingBalance: Number.isInteger(opening) && opening >= 0 ? opening : 0,
+  };
 }
 
 /** Période AAAA-MM d'une date en SQL, cohérente avec periodOf() de format.ts. */
@@ -79,10 +85,19 @@ const num = (v: unknown) => Number(v ?? 0);
 export async function monthStats(month: string) {
   await ensureSeeded();
   const db = getDb();
-  const { monthStartDay: startDay } = await getSettings();
+  const { monthStartDay: startDay, openingBalance } = await getSettings();
   const { from, to, days } = monthRange(month, startDay);
   const period = periodSql(startDay);
   const inMonth = and(gte(transactions.date, from), lte(transactions.date, to));
+
+  // Report : solde de départ + tout ce qui est resté avant le début de la période
+  const [before] = await db
+    .select({
+      net: sql<string>`coalesce(sum(case when ${transactions.type} = 'income' then ${transactions.amount} else -${transactions.amount} end), 0)`,
+    })
+    .from(transactions)
+    .where(lt(transactions.date, from));
+  const carryOver = openingBalance + num(before.net);
 
   const [totals] = await db
     .select({
@@ -235,6 +250,8 @@ export async function monthStats(month: string) {
     expense,
     income: num(totals.income),
     balance: num(totals.income) - expense,
+    carryOver,
+    available: carryOver + num(totals.income) - expense, // argent disponible = report + solde du mois
     count: num(totals.count),
     totalBudget,
     projectedExpense,
@@ -253,7 +270,7 @@ export type LeftoverMonth = {
   income: number;
   expense: number;
   leftover: number; // revenus - dépenses de la période
-  cumulative: number; // cumul des restes depuis la première opération
+  cumulative: number; // argent disponible en fin de période : solde de départ + cumul des restes
   inProgress: boolean; // période en cours : le reste n'est pas définitif
 };
 
@@ -261,7 +278,7 @@ export type LeftoverMonth = {
  *  Calculé à partir des opérations (pas d'instantané stocké) : toujours cohérent après une correction. */
 export async function leftoverHistory(): Promise<LeftoverMonth[]> {
   const db = getDb();
-  const { monthStartDay: startDay } = await getSettings();
+  const { monthStartDay: startDay, openingBalance } = await getSettings();
   const period = periodSql(startDay);
   const rows = await db
     .select({
@@ -277,7 +294,7 @@ export async function leftoverHistory(): Promise<LeftoverMonth[]> {
   const current = currentMonth(startDay);
   const last = rows[rows.length - 1].month > current ? rows[rows.length - 1].month : current;
   const history: LeftoverMonth[] = [];
-  let cumulative = 0;
+  let cumulative = openingBalance;
   // Parcourt chaque période sans trou, y compris les mois sans opération
   for (let m = rows[0].month; m <= last; m = shiftMonth(m, 1)) {
     const r = rows.find((x) => x.month === m);
@@ -369,22 +386,25 @@ export async function buildAiContext(month: string) {
       prenom: appSettings.firstName || null,
       revenu_mensuel_attendu: appSettings.expectedIncome || null,
       objectif_epargne_mensuel: appSettings.savingsGoal || null,
+      solde_de_depart: appSettings.openingBalance || null,
     },
     totaux_mois: {
       depenses: stats.expense,
       revenus: stats.income,
       solde: stats.balance,
+      report_mois_precedent: stats.carryOver,
+      disponible: stats.available,
       nombre_operations: stats.count,
       budget_total: stats.totalBudget || null,
       projection_depenses_fin_de_mois: stats.projectedExpense,
     },
     moyennes_3_mois_precedents: { depenses: avgExpense3, revenus: avgIncome3 },
     tendance_6_mois: stats.trend,
-    // Reste (revenus - dépenses) des 12 dernières périodes jusqu'au mois analysé, cumul depuis la première opération
+    // Reste (revenus - dépenses) des 12 dernières périodes jusqu'au mois analysé, et argent disponible en fin de période
     historique_reste_fin_de_mois: history
       .filter((h) => h.month <= month)
       .slice(0, 12)
-      .map((h) => ({ mois: h.month, reste: h.leftover, cumul: h.cumulative, en_cours: h.inProgress })),
+      .map((h) => ({ mois: h.month, reste: h.leftover, disponible_fin_de_periode: h.cumulative, en_cours: h.inProgress })),
     par_categorie: categoriesTable,
     revenus_par_source: stats.incomeByCategory,
     plus_grosses_depenses_du_mois: biggest.map((t) => ({

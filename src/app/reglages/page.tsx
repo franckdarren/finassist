@@ -7,7 +7,7 @@ import { fcfa, MAX_START_DAY } from "@/lib/format";
 import { ErrorNote, MoneyInput, Segmented, Sheet } from "@/components/ui";
 import { useShell } from "@/components/app-shell";
 
-type Settings = { firstName: string; expectedIncome: number; savingsGoal: number; monthStartDay: number };
+type Settings = { firstName: string; expectedIncome: number; savingsGoal: number; monthStartDay: number; openingBalance: number };
 
 export default function SettingsPage() {
   const { data: settings } = useApi<Settings>("/api/settings");
@@ -96,16 +96,26 @@ export default function SettingsPage() {
 
 function ProfileForm({ initial }: { initial: Settings }) {
   const { toast } = useShell();
-  const [f, setF] = useState<{ firstName: string; expectedIncome: number | ""; savingsGoal: number | ""; monthStartDay: number }>({
+  const [f, setF] = useState<{
+    firstName: string;
+    expectedIncome: number | "";
+    savingsGoal: number | "";
+    monthStartDay: number;
+    openingBalance: number | "";
+  }>({
     firstName: initial.firstName,
     expectedIncome: initial.expectedIncome || "",
     savingsGoal: initial.savingsGoal || "",
     monthStartDay: initial.monthStartDay || 1,
+    openingBalance: initial.openingBalance || "",
   });
   const [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true);
-    await api("/api/settings", { method: "PUT", json: { ...f, expectedIncome: f.expectedIncome || 0, savingsGoal: f.savingsGoal || 0 } });
+    await api("/api/settings", {
+      method: "PUT",
+      json: { ...f, expectedIncome: f.expectedIncome || 0, savingsGoal: f.savingsGoal || 0, openingBalance: f.openingBalance || 0 },
+    });
     setBusy(false);
     notifyChanged();
     toast("Réglages enregistrés");
@@ -128,6 +138,13 @@ function ProfileForm({ initial }: { initial: Settings }) {
         </label>
       </div>
       <p className="text-xs text-muted">Fina s&apos;en sert pour les prévisions et le plan d&apos;achats.</p>
+      <label className="block">
+        <span className="mb-1 block text-sm font-semibold text-muted">Solde de départ</span>
+        <MoneyInput value={f.openingBalance} onChange={(v) => setF({ ...f, openingBalance: v })} />
+      </label>
+      <p className="text-xs text-muted">
+        L&apos;argent que tu avais avant ta première opération dans Fina. Il est ajouté au report de chaque mois.
+      </p>
       <label className="block">
         <span className="mb-1 block text-sm font-semibold text-muted">Début du mois budgétaire</span>
         <select

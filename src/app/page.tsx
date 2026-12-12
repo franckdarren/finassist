@@ -60,6 +60,16 @@ export default function Dashboard() {
             )}
           </p>
         )}
+        {s && (s.carryOver !== 0 || s.income > 0) && (
+          <p className="mt-1 text-sm opacity-90">
+            Disponible <strong className="num">{fcfa(s.available)}</strong>
+            {s.carryOver !== 0 && (
+              <>
+                {" "}· dont report <span className="num">{s.carryOver > 0 ? "+" : ""}{fcfa(s.carryOver)}</span>
+              </>
+            )}
+          </p>
+        )}
         {s && <DayRibbon daily={s.daily} />}
       </section>
 
@@ -197,7 +207,7 @@ function LeftoverHistory() {
             <span className="min-w-0">
               <span className="block font-medium capitalize">{monthLabel(h.month)}</span>
               <span className="block text-xs text-muted">
-                {h.inProgress ? "En cours · " : ""}cumul <span className="num">{fcfa(h.cumulative)}</span>
+                {h.inProgress ? "En cours · " : ""}disponible <span className="num">{fcfa(h.cumulative)}</span>
               </span>
             </span>
             <strong className={`num shrink-0 ${h.leftover < 0 ? "text-danger" : "text-forest"}`}>
