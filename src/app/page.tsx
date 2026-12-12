@@ -96,6 +96,8 @@ export default function Dashboard() {
         </Empty>
       )}
 
+      {/* Grand écran : catégories à gauche, tendance + dernières opérations à droite */}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
       {s && s.byCategory.length > 0 && (
         <section>
           <h2 className="mb-3 font-heading text-lg font-bold">Par catégorie</h2>
@@ -119,6 +121,7 @@ export default function Dashboard() {
         </section>
       )}
 
+      <div className="space-y-6">
       {s && s.trend.some((t) => t.expense || t.income) && (
         <section>
           <h2 className="mb-3 flex items-center gap-2 font-heading text-lg font-bold">
@@ -164,6 +167,8 @@ export default function Dashboard() {
           </ul>
         </section>
       )}
+      </div>
+      </div>
     </div>
   );
 }

@@ -73,7 +73,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ))}
         </aside>
 
-        <main className="mx-auto w-full max-w-2xl px-4 pb-28 pt-[max(1rem,env(safe-area-inset-top))] md:pb-10 md:pt-8">
+        <main className="mx-auto w-full max-w-2xl px-4 md:mx-0 md:max-w-6xl md:px-8 pb-28 pt-[max(1rem,env(safe-area-inset-top))] md:pb-10 md:pt-8">
           {mounted ? (
             children
           ) : (

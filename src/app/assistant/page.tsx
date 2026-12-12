@@ -93,7 +93,7 @@ export default function AssistantPage() {
         <MonthPicker value={month} onChange={setMonth} />
       </header>
 
-      <section className="grid grid-cols-2 gap-2">
+      <section className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {ACTIONS.map((a) => (
           <button
             key={a.kind}

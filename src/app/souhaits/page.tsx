@@ -68,7 +68,7 @@ export default function WishesPage() {
         </Empty>
       )}
 
-      <ul className="space-y-3">
+      <ul className="grid items-start gap-3 lg:grid-cols-2">
         {list.map((w) => {
           const pct = w.estimatedPrice ? Math.round((w.savedAmount / w.estimatedPrice) * 100) : 0;
           const cat = cats?.find((c) => c.id === w.categoryId);
