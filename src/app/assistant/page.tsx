@@ -160,8 +160,8 @@ export default function AssistantPage() {
         </div>
         <form onSubmit={ask} className="mt-3 flex items-end gap-2">
           <textarea
-            rows={1}
-            className="field max-h-32 resize-none"
+            rows={3}
+            className="field min-h-24 max-h-48 resize-none field-sizing-content"
             placeholder="Ex. Où puis-je économiser 30 000 FCFA ?"
             value={input}
             onChange={(e) => setInput(e.target.value)}
