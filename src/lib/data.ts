@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, lte, sql, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { DEFAULT_CATEGORIES } from "./default-categories";
-import { addDays, daysBetween, MAX_START_DAY, monthRange, shiftMonth, todayISO } from "./format";
+import { addDays, currentMonth, daysBetween, MAX_START_DAY, monthRange, shiftMonth, todayISO } from "./format";
 
 const { categories, transactions, wishes, settings } = schema;
 
@@ -248,10 +248,56 @@ export async function monthStats(month: string) {
 
 export type MonthStats = Awaited<ReturnType<typeof monthStats>>;
 
+export type LeftoverMonth = {
+  month: string;
+  income: number;
+  expense: number;
+  leftover: number; // revenus - dépenses de la période
+  cumulative: number; // cumul des restes depuis la première opération
+  inProgress: boolean; // période en cours : le reste n'est pas définitif
+};
+
+/** Reste en fin de mois pour chaque période depuis la première opération, du plus récent au plus ancien.
+ *  Calculé à partir des opérations (pas d'instantané stocké) : toujours cohérent après une correction. */
+export async function leftoverHistory(): Promise<LeftoverMonth[]> {
+  const db = getDb();
+  const { monthStartDay: startDay } = await getSettings();
+  const period = periodSql(startDay);
+  const rows = await db
+    .select({
+      month: period,
+      income: sql<string>`coalesce(sum(case when ${transactions.type} = 'income' then ${transactions.amount} end), 0)`,
+      expense: sql<string>`coalesce(sum(case when ${transactions.type} = 'expense' then ${transactions.amount} end), 0)`,
+    })
+    .from(transactions)
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
+  if (rows.length === 0) return [];
+
+  const current = currentMonth(startDay);
+  const last = rows[rows.length - 1].month > current ? rows[rows.length - 1].month : current;
+  const history: LeftoverMonth[] = [];
+  let cumulative = 0;
+  // Parcourt chaque période sans trou, y compris les mois sans opération
+  for (let m = rows[0].month; m <= last; m = shiftMonth(m, 1)) {
+    const r = rows.find((x) => x.month === m);
+    const income = num(r?.income);
+    const expense = num(r?.expense);
+    cumulative += income - expense;
+    history.push({ month: m, income, expense, leftover: income - expense, cumulative, inProgress: m >= current });
+  }
+  return history.reverse();
+}
+
 /** Données compactes et chiffrées envoyées à Gemini : l'IA interprète, le serveur calcule. */
 export async function buildAiContext(month: string) {
   const db = getDb();
-  const [stats, appSettings, cats] = await Promise.all([monthStats(month), getSettings(), listCategories(true)]);
+  const [stats, appSettings, cats, history] = await Promise.all([
+    monthStats(month),
+    getSettings(),
+    listCategories(true),
+    leftoverHistory(),
+  ]);
   const catName = (id: number | null) => cats.find((c) => c.id === id)?.name ?? "Sans catégorie";
 
   // Historique par catégorie sur les 6 mois précédents (hors mois courant)
@@ -334,6 +380,11 @@ export async function buildAiContext(month: string) {
     },
     moyennes_3_mois_precedents: { depenses: avgExpense3, revenus: avgIncome3 },
     tendance_6_mois: stats.trend,
+    // Reste (revenus - dépenses) des 12 dernières périodes jusqu'au mois analysé, cumul depuis la première opération
+    historique_reste_fin_de_mois: history
+      .filter((h) => h.month <= month)
+      .slice(0, 12)
+      .map((h) => ({ mois: h.month, reste: h.leftover, cumul: h.cumulative, en_cours: h.inProgress })),
     par_categorie: categoriesTable,
     revenus_par_source: stats.incomeByCategory,
     plus_grosses_depenses_du_mois: biggest.map((t) => ({

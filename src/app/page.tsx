@@ -1,9 +1,10 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import { Bar as RBar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
-import { Settings, Sparkles, TrendingUp } from "lucide-react";
+import { PiggyBank, Settings, Sparkles, TrendingUp } from "lucide-react";
 import type { Category } from "@/db/schema";
-import type { MonthStats } from "@/lib/data";
+import type { LeftoverMonth, MonthStats } from "@/lib/data";
 import { useApi, useBudgetMonth } from "@/lib/client";
 import { amount, CURRENCY_LABEL, fcfa, fcfaShort, monthLabel, todayISO } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
@@ -152,6 +153,8 @@ export default function Dashboard() {
         </section>
       )}
 
+      <LeftoverHistory />
+
       {s && s.recent.length > 0 && (
         <section>
           <div className="mb-3 flex items-baseline justify-between">
@@ -170,6 +173,46 @@ export default function Dashboard() {
       </div>
       </div>
     </div>
+  );
+}
+
+const HISTORY_PREVIEW = 6;
+
+/** Reste en fin de mois (revenus - dépenses) de chaque période, avec le cumul depuis le début. */
+function LeftoverHistory() {
+  const { data: history, error } = useApi<LeftoverMonth[]>("/api/history");
+  const [showAll, setShowAll] = useState(false);
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!history || history.length === 0) return null;
+  const shown = showAll ? history : history.slice(0, HISTORY_PREVIEW);
+
+  return (
+    <section>
+      <h2 className="mb-3 flex items-center gap-2 font-heading text-lg font-bold">
+        <PiggyBank size={18} /> Reste en fin de mois
+      </h2>
+      <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface">
+        {shown.map((h) => (
+          <li key={h.month} className="flex items-baseline justify-between gap-3 px-4 py-3">
+            <span className="min-w-0">
+              <span className="block font-medium capitalize">{monthLabel(h.month)}</span>
+              <span className="block text-xs text-muted">
+                {h.inProgress ? "En cours · " : ""}cumul <span className="num">{fcfa(h.cumulative)}</span>
+              </span>
+            </span>
+            <strong className={`num shrink-0 ${h.leftover < 0 ? "text-danger" : "text-forest"}`}>
+              {h.leftover > 0 ? "+" : ""}
+              {fcfa(h.leftover)}
+            </strong>
+          </li>
+        ))}
+      </ul>
+      {history.length > HISTORY_PREVIEW && (
+        <button className="mt-2 text-sm font-semibold text-lagoon" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? "Réduire" : `Tout afficher (${history.length} mois)`}
+        </button>
+      )}
+    </section>
   );
 }
 
