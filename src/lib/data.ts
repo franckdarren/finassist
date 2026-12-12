@@ -6,16 +6,24 @@ import { monthRange, shiftMonth, todayISO } from "./format";
 
 const { categories, transactions, wishes, settings } = schema;
 
-let seeded = false;
+// Promesse partagée : les requêtes simultanées du premier chargement attendent la même
+// initialisation au lieu d'insérer chacune les catégories (doublons).
+let seeding: Promise<void> | null = null;
 /** Crée les catégories par défaut au premier lancement. */
-export async function ensureSeeded() {
-  if (seeded) return;
+export function ensureSeeded(): Promise<void> {
+  seeding ??= seedDefaultCategories().catch((e: unknown) => {
+    seeding = null; // échec (base injoignable…) : on réessaiera au prochain appel
+    throw e;
+  });
+  return seeding;
+}
+
+async function seedDefaultCategories() {
   const db = getDb();
   const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(categories);
   if (Number(count) === 0) {
     await db.insert(categories).values(DEFAULT_CATEGORIES.map((c, i) => ({ ...c, sortOrder: i })));
   }
-  seeded = true;
 }
 
 export async function listCategories(includeArchived = false) {
