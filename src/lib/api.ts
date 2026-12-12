@@ -1,6 +1,7 @@
 import "server-only";
 import { connection } from "next/server";
 import { z } from "zod";
+import { MAX_TRANSACTIONS } from "./format";
 
 export class HttpError extends Error {
   constructor(
@@ -23,9 +24,9 @@ export function handler<A extends unknown[]>(fn: (...args: A) => Promise<Respons
         const msg = e.issues.map((i) => `${i.path.join(".") || "champ"} : ${i.message}`).join(" · ");
         return Response.json({ error: msg }, { status: 400 });
       }
+      // Détail technique (requête SQL, connexion…) dans les logs seulement, pas dans la réponse
       console.error(e);
-      const message = e instanceof Error ? e.message : "Erreur serveur";
-      return Response.json({ error: message }, { status: 500 });
+      return Response.json({ error: "Erreur serveur, réessaie dans un instant." }, { status: 500 });
     }
   };
 }
@@ -94,6 +95,16 @@ export const wishInput = wishPatch.required({ name: true, estimatedPrice: true }
   savedAmount: z.coerce.number().int().min(0).default(0),
   priority: z.coerce.number().int().min(1).max(3).default(2),
   status: z.enum(["envie", "epargne", "achete", "abandonne"]).default("envie"),
+});
+
+/** Filtres de GET /api/transactions (paramètres d'URL). */
+export const transactionQuery = z.object({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  type: z.enum(["expense", "income"]).optional(),
+  categoryId: z.coerce.number().int().positive().optional(),
+  q: z.string().trim().min(1).max(100).optional(),
+  limit: z.coerce.number().int().positive().max(MAX_TRANSACTIONS).default(500),
 });
 
 export const monthParam = z

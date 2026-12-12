@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Archive, Check, Download, LogOut, Plus, RotateCcw } from "lucide-react";
+import { Archive, Check, ChevronDown, ChevronUp, Download, LogOut, Plus, RotateCcw } from "lucide-react";
 import type { Category } from "@/db/schema";
 import { api, notifyChanged, useApi } from "@/lib/client";
 import { fcfa, MAX_START_DAY } from "@/lib/format";
@@ -15,8 +15,30 @@ export default function SettingsPage() {
   const [editing, setEditing] = useState<Category | "new" | null>(null);
   const [kind, setKind] = useState<"expense" | "income">("expense");
 
+  const { toast } = useShell();
+  const [reordering, setReordering] = useState(false);
+
   const list = (cats ?? []).filter((c) => c.kind === kind);
   const totalBudget = (cats ?? []).filter((c) => c.kind === "expense" && !c.archived).reduce((s, c) => s + (c.monthlyBudget ?? 0), 0);
+
+  /** Déplace une catégorie d'un cran puis renumérote la liste (les nouvelles catégories ont toutes sortOrder = 0). */
+  async function move(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    const ordered = [...list];
+    [ordered[index], ordered[target]] = [ordered[target], ordered[index]];
+    setReordering(true);
+    try {
+      await Promise.all(
+        ordered.map((c, i) => (c.sortOrder === i ? null : api(`/api/categories/${c.id}`, { method: "PATCH", json: { sortOrder: i } }))),
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Réorganisation impossible", "error");
+    } finally {
+      notifyChanged(); // recharge aussi après un échec partiel, pour afficher l'ordre réellement enregistré
+      setReordering(false);
+    }
+  }
 
   return (
     <div className="space-y-8">
@@ -47,9 +69,27 @@ export default function SettingsPage() {
           )}
         </div>
         <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface">
-          {list.map((c) => (
-            <li key={c.id}>
-              <button onClick={() => setEditing(c)} className={`flex w-full items-center gap-3 px-4 py-3 text-left ${c.archived ? "opacity-50" : ""}`}>
+          {list.map((c, i) => (
+            <li key={c.id} className="flex items-center">
+              <span className="flex flex-col pl-2">
+                <button
+                  className="rounded p-0.5 text-muted hover:text-ink disabled:opacity-20"
+                  aria-label={`Monter ${c.name}`}
+                  disabled={i === 0 || reordering}
+                  onClick={() => move(i, -1)}
+                >
+                  <ChevronUp size={16} />
+                </button>
+                <button
+                  className="rounded p-0.5 text-muted hover:text-ink disabled:opacity-20"
+                  aria-label={`Descendre ${c.name}`}
+                  disabled={i === list.length - 1 || reordering}
+                  onClick={() => move(i, 1)}
+                >
+                  <ChevronDown size={16} />
+                </button>
+              </span>
+              <button onClick={() => setEditing(c)} className={`flex min-w-0 flex-1 items-center gap-3 py-3 pl-2 pr-4 text-left ${c.archived ? "opacity-50" : ""}`}>
                 <span className="grid h-9 w-9 place-items-center rounded-xl text-lg" style={{ background: `color-mix(in oklab, ${c.color} 18%, transparent)` }}>
                   {c.icon}
                 </span>
@@ -82,8 +122,12 @@ export default function SettingsPage() {
       <button
         className="btn btn-ghost text-sm text-danger"
         onClick={async () => {
-          await api("/api/auth/logout", { method: "POST" });
-          window.location.href = "/login";
+          try {
+            await api("/api/auth/logout", { method: "POST" });
+            window.location.href = "/login";
+          } catch (e) {
+            toast(e instanceof Error ? e.message : "Déconnexion impossible", "error");
+          }
         }}
       >
         <LogOut size={16} /> Se déconnecter
@@ -112,13 +156,18 @@ function ProfileForm({ initial }: { initial: Settings }) {
   const [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true);
-    await api("/api/settings", {
-      method: "PUT",
-      json: { ...f, expectedIncome: f.expectedIncome || 0, savingsGoal: f.savingsGoal || 0, openingBalance: f.openingBalance || 0 },
-    });
-    setBusy(false);
-    notifyChanged();
-    toast("Réglages enregistrés");
+    try {
+      await api("/api/settings", {
+        method: "PUT",
+        json: { ...f, expectedIncome: f.expectedIncome || 0, savingsGoal: f.savingsGoal || 0, openingBalance: f.openingBalance || 0 },
+      });
+      notifyChanged();
+      toast("Réglages enregistrés");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Enregistrement impossible", "error");
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <section className="space-y-3 rounded-3xl bg-surface p-4">
@@ -208,16 +257,21 @@ function CategoryForm({ c, defaultKind, onClose }: { c: Category | null; default
   }
   async function toggleArchive() {
     if (!c) return;
-    if (c.archived) {
-      await api(`/api/categories/${c.id}`, { method: "PATCH", json: { archived: false } });
-      toast("Catégorie réactivée");
-    } else {
-      if (!confirm(`Retirer « ${c.name} » ? Elle sera archivée si des opérations l'utilisent, sinon supprimée.`)) return;
-      const res = await api<{ archived?: boolean }>(`/api/categories/${c.id}`, { method: "DELETE" });
-      toast(res.archived ? "Catégorie archivée" : "Catégorie supprimée");
+    if (!c.archived && !confirm(`Retirer « ${c.name} » ? Elle sera archivée si des opérations l'utilisent, sinon supprimée.`)) return;
+    setErr(null);
+    try {
+      if (c.archived) {
+        await api(`/api/categories/${c.id}`, { method: "PATCH", json: { archived: false } });
+        toast("Catégorie réactivée");
+      } else {
+        const res = await api<{ archived?: boolean }>(`/api/categories/${c.id}`, { method: "DELETE" });
+        toast(res.archived ? "Catégorie archivée" : "Catégorie supprimée");
+      }
+      notifyChanged();
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Erreur");
     }
-    notifyChanged();
-    onClose();
   }
 
   return (

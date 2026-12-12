@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql, ne } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { getDb, schema } from "@/db";
+import { HttpError } from "./api";
 import { DEFAULT_CATEGORIES } from "./default-categories";
 import { addDays, currentMonth, daysBetween, MAX_START_DAY, monthRange, shiftMonth, todayISO } from "./format";
 
@@ -35,6 +36,22 @@ export async function listCategories(includeArchived = false) {
     .from(categories)
     .where(includeArchived ? undefined : eq(categories.archived, false))
     .orderBy(asc(categories.kind), asc(categories.sortOrder), asc(categories.id));
+}
+
+/** Vérifie que chaque catégorie existe et correspond au type de l'opération (pas de dépense dans « Salaire »).
+ *  Les catégories archivées restent acceptées : on doit pouvoir corriger une ancienne opération. */
+export async function assertCategoriesMatch(items: { type: "expense" | "income"; categoryId?: number | null }[]): Promise<void> {
+  const ids = [...new Set(items.map((i) => i.categoryId).filter((id): id is number => typeof id === "number"))];
+  if (ids.length === 0) return;
+  const rows = await getDb().select({ id: categories.id, kind: categories.kind }).from(categories).where(inArray(categories.id, ids));
+  for (const item of items) {
+    if (item.categoryId == null) continue;
+    const cat = rows.find((r) => r.id === item.categoryId);
+    if (!cat) throw new HttpError(400, "Catégorie introuvable");
+    if (cat.kind !== item.type) {
+      throw new HttpError(400, item.type === "expense" ? "Cette catégorie est réservée aux revenus." : "Cette catégorie est réservée aux dépenses.");
+    }
+  }
 }
 
 // ---------- Réglages ----------

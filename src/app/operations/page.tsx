@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
 import type { Category, Transaction } from "@/db/schema";
 import { useApi, useBudgetMonth } from "@/lib/client";
-import { dayLabel, fcfa, monthRange } from "@/lib/format";
+import { dayLabel, fcfa, MAX_TRANSACTIONS, monthRange } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
 import { TxRow } from "@/components/tx-row";
 import { Empty, ErrorNote, Segmented } from "@/components/ui";
@@ -17,7 +17,7 @@ export default function OperationsPage() {
   const { openAdd } = useShell();
 
   const { from, to } = monthRange(month ?? current, startDay);
-  const params = new URLSearchParams({ from, to });
+  const params = new URLSearchParams({ from, to, limit: String(MAX_TRANSACTIONS) });
   if (type !== "all") params.set("type", type);
   if (categoryId) params.set("categoryId", categoryId);
   const { data: txs, error, loading } = useApi<Transaction[]>(month ? `/api/transactions?${params}` : null);
@@ -86,6 +86,12 @@ export default function OperationsPage() {
       </div>
 
       {error && <ErrorNote>{error}</ErrorNote>}
+      {txs && txs.length >= MAX_TRANSACTIONS && (
+        <ErrorNote>
+          Seules les {MAX_TRANSACTIONS} opérations les plus récentes de la période sont affichées : les totaux ci-dessus sont incomplets. Filtre par
+          type ou par catégorie pour voir le reste.
+        </ErrorNote>
+      )}
       {!loading && groups.length === 0 && (
         <Empty icon="🧾" title="Rien à afficher">
           {q || categoryId || type !== "all" ? "Aucune opération ne correspond à ces filtres." : "Ajoute une dépense avec le bouton +."}

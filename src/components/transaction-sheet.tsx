@@ -98,9 +98,9 @@ function TxForm({
     if (!edit || !confirm("Supprimer cette opération ?")) return;
     setBusy(true);
     try {
-      await api(`/api/transactions/${edit.id}`, { method: "DELETE" });
+      const res = await api<{ wishReactivated?: boolean }>(`/api/transactions/${edit.id}`, { method: "DELETE" });
       notifyChanged();
-      onSaved("Opération supprimée");
+      onSaved(res.wishReactivated ? "Opération supprimée, souhait remis en cours" : "Opération supprimée");
       onClose();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Erreur");

@@ -182,11 +182,18 @@ function WishFormBody({ w, cats, onClose }: { w: Wish | null; cats: Category[]; 
     }
   }
   async function remove() {
-    if (!w || !confirm(`Supprimer « ${w.name} » ?`)) return;
-    await api(`/api/wishes/${w.id}`, { method: "DELETE" });
-    notifyChanged();
-    toast("Souhait supprimé");
-    onClose();
+    if (!w || !confirm(`Supprimer « ${w.name} » ? S'il a un historique d'épargne, il sera seulement passé en « Abandonné ».`)) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await api<{ abandoned?: boolean }>(`/api/wishes/${w.id}`, { method: "DELETE" });
+      notifyChanged();
+      toast(res.abandoned ? "Souhait passé en « Abandonné »" : "Souhait supprimé");
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Erreur");
+      setBusy(false);
+    }
   }
 
   return (
@@ -259,7 +266,7 @@ function WishFormBody({ w, cats, onClose }: { w: Wish | null; cats: Category[]; 
       {err && <ErrorNote>{err}</ErrorNote>}
       <div className="flex gap-3">
         {w && (
-          <button className="btn btn-ghost text-danger" onClick={remove} aria-label="Supprimer">
+          <button className="btn btn-ghost text-danger" onClick={remove} disabled={busy} aria-label="Supprimer">
             <Trash2 size={18} />
           </button>
         )}
@@ -275,16 +282,23 @@ function SaveMoney({ wish, onClose }: { wish: Wish | null; onClose: () => void }
   const { toast } = useShell();
   const [amount, setAmount] = useState<number | "">("");
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   async function save() {
     if (!wish || !amount) return;
     setBusy(true);
-    const savedAmount = wish.savedAmount + amount;
-    await api(`/api/wishes/${wish.id}`, { method: "PATCH", json: { savedAmount, status: "epargne" } });
-    notifyChanged();
-    toast(savedAmount >= wish.estimatedPrice ? "Objectif atteint 🎉" : `${fcfa(amount)} mis de côté`);
-    setAmount("");
-    setBusy(false);
-    onClose();
+    setErr(null);
+    try {
+      const savedAmount = wish.savedAmount + amount;
+      await api(`/api/wishes/${wish.id}`, { method: "PATCH", json: { savedAmount, status: "epargne" } });
+      notifyChanged();
+      toast(savedAmount >= wish.estimatedPrice ? "Objectif atteint 🎉" : `${fcfa(amount)} mis de côté`);
+      setAmount("");
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <Sheet open={!!wish} onClose={onClose} title={`Épargner pour ${wish?.name ?? ""}`}>
@@ -294,6 +308,7 @@ function SaveMoney({ wish, onClose }: { wish: Wish | null; onClose: () => void }
             Reste <strong className="num text-ink">{fcfa(Math.max(0, wish.estimatedPrice - wish.savedAmount))}</strong> à mettre de côté.
           </p>
           <MoneyInput big autoFocus value={amount} onChange={setAmount} />
+          {err && <ErrorNote>{err}</ErrorNote>}
           <button className="btn btn-primary w-full" disabled={!amount || busy} onClick={save}>
             <PiggyBank size={18} /> Ajouter à l&apos;épargne
           </button>

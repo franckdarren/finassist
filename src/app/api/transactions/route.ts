@@ -1,24 +1,25 @@
 import { and, desc, eq, gte, ilike, lte, type SQL } from "drizzle-orm";
-import { handler, HttpError, transactionInput } from "@/lib/api";
+import { handler, HttpError, transactionInput, transactionQuery } from "@/lib/api";
+import { assertCategoriesMatch } from "@/lib/data";
 import { getDb, schema } from "@/db";
 
 const t = schema.transactions;
 
 export const GET = handler(async (req: Request) => {
-  const p = new URL(req.url).searchParams;
+  const p = transactionQuery.parse(Object.fromEntries(new URL(req.url).searchParams));
   const where: SQL[] = [];
-  if (p.get("from")) where.push(gte(t.date, p.get("from")!));
-  if (p.get("to")) where.push(lte(t.date, p.get("to")!));
-  if (p.get("type") === "expense" || p.get("type") === "income") where.push(eq(t.type, p.get("type") as "expense" | "income"));
-  if (p.get("categoryId")) where.push(eq(t.categoryId, Number(p.get("categoryId"))));
-  if (p.get("q")) where.push(ilike(t.note, `%${p.get("q")}%`));
-  const limit = Math.min(Number(p.get("limit") || 500), 2000);
+  if (p.from) where.push(gte(t.date, p.from));
+  if (p.to) where.push(lte(t.date, p.to));
+  if (p.type) where.push(eq(t.type, p.type));
+  if (p.categoryId) where.push(eq(t.categoryId, p.categoryId));
+  // % et _ tapés par l'utilisateur sont cherchés tels quels, pas comme jokers
+  if (p.q) where.push(ilike(t.note, `%${p.q.replace(/[\\%_]/g, "\\$&")}%`));
   const rows = await getDb()
     .select()
     .from(t)
     .where(where.length ? and(...where) : undefined)
     .orderBy(desc(t.date), desc(t.id))
-    .limit(limit);
+    .limit(p.limit);
   return Response.json(rows);
 });
 
@@ -28,6 +29,8 @@ export const POST = handler(async (req: Request) => {
   // Accepte un objet ou un tableau (saisie rapide multiple)
   const list = Array.isArray(raw) ? raw : [raw];
   const data = list.map((x) => transactionInput.parse(x));
+  if (data.length === 0) throw new HttpError(400, "Aucune opération à enregistrer");
+  await assertCategoriesMatch(data);
   const rows = await getDb().insert(t).values(data).returning();
   return Response.json(Array.isArray(raw) ? rows : rows[0], { status: 201 });
 });

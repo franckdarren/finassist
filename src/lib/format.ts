@@ -6,6 +6,9 @@ const moneyFmt = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 
 export const CURRENCY_LABEL = CURRENCY === "XAF" ? "FCFA" : CURRENCY;
 
+/** Nombre maximal d'opérations renvoyées par GET /api/transactions. */
+export const MAX_TRANSACTIONS = 2000;
+
 /** 125000 -> "125 000 FCFA" */
 export function fcfa(n: number | null | undefined): string {
   return `${amount(n)} ${CURRENCY_LABEL}`;

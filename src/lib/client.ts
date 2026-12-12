@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { currentMonth } from "./format";
 
 const CHANGED = "fina:changed";
@@ -29,17 +29,24 @@ export function useApi<T>(url: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Numéro de la dernière requête lancée : une réponse plus ancienne (changement de mois rapide,
+  // rechargements successifs) arrivée en retard est ignorée au lieu d'écraser la plus récente.
+  const lastRequest = useRef(0);
 
   const load = useCallback(async () => {
     if (!url) return;
+    const requestId = ++lastRequest.current;
     setLoading(true);
     try {
-      setData(await api<T>(url));
+      const result = await api<T>(url);
+      if (requestId !== lastRequest.current) return;
+      setData(result);
       setError(null);
     } catch (e) {
+      if (requestId !== lastRequest.current) return;
       setError(e instanceof Error ? e.message : "Erreur");
     } finally {
-      setLoading(false);
+      if (requestId === lastRequest.current) setLoading(false);
     }
   }, [url]);
 

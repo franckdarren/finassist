@@ -21,6 +21,9 @@ const KIND_LABEL: Record<string, string> = { bilan: "Bilan", prevision: "Prévis
 
 type Msg = { role: "user" | "model"; text: string };
 
+/** Messages envoyés à Gemini à chaque question (les plus récents). */
+const CHAT_CONTEXT_MESSAGES = 11;
+
 export default function AssistantPage() {
   const { month, setMonth, startDay, current } = useBudgetMonth();
   const [report, setReport] = useState<{ kind: Kind; text: string; model: string | null } | null>(null);
@@ -61,7 +64,10 @@ export default function AssistantPage() {
     setErr(null);
     setRunning("chat");
     try {
-      await streamPost("/api/ai/chat", { messages: next, month, save: true }, (t) => setChat([...next, { role: "model", text: t }]));
+      // Seuls les derniers échanges sont envoyés (l'API en refuse plus de 40) ; un nombre impair
+      // garde une conversation qui commence par une question de l'utilisateur.
+      const recent = next.slice(-CHAT_CONTEXT_MESSAGES);
+      await streamPost("/api/ai/chat", { messages: recent, month, save: true }, (t) => setChat([...next, { role: "model", text: t }]));
     } catch (e) {
       setChat(next.slice(0, -1));
       setInput(q);
@@ -204,8 +210,12 @@ export default function AssistantPage() {
                     <button
                       className="mt-2 inline-flex items-center gap-1 text-xs text-danger"
                       onClick={async () => {
-                        await api(`/api/ai/reports/${h.id}`, { method: "DELETE" });
-                        reloadHistory();
+                        try {
+                          await api(`/api/ai/reports/${h.id}`, { method: "DELETE" });
+                          reloadHistory();
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : "Suppression impossible");
+                        }
                       }}
                     >
                       <Trash2 size={13} /> Supprimer

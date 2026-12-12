@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { body, handler, HttpError, idParam } from "@/lib/api";
+import { assertCategoriesMatch } from "@/lib/data";
 import { getDb, schema } from "@/db";
 
 type Ctx = RouteContext<"/api/wishes/[id]/purchase">;
@@ -24,6 +25,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
 
   let transaction = null;
   if (input.recordExpense) {
+    await assertCategoriesMatch([{ type: "expense", categoryId: input.categoryId ?? wish.categoryId }]);
     [transaction] = await db
       .insert(schema.transactions)
       .values({
