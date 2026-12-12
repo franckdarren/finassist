@@ -17,7 +17,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="absolute inset-0 bg-ink/40" onClick={onClose} />
+      <div className="backdrop-anim absolute inset-0 bg-ink/40" onClick={onClose} />
       <div
         ref={ref}
         className="sheet-anim relative max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-paper px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 md:rounded-3xl md:pb-6"
@@ -121,7 +121,7 @@ export function Bar({ value, max, color }: { value: number; max: number; color?:
   return (
     <div className="h-2 w-full overflow-hidden rounded-full bg-line/70">
       <div
-        className="h-full rounded-full"
+        className="bar-anim h-full rounded-full"
         style={{ width: `${pct}%`, background: over ? "var(--danger)" : pct > 85 ? "var(--amber)" : color ?? "var(--forest)" }}
       />
     </div>

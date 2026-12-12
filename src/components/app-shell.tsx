@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, ViewTransition } from "react";
 import { Home, ListOrdered, Plus, Gift, Sparkles, Settings } from "lucide-react";
 import type { Transaction } from "@/db/schema";
 import { TransactionSheet } from "./transaction-sheet";
@@ -19,6 +19,12 @@ const NAV = [
   { href: "/souhaits", label: "Souhaits", icon: Gift },
   { href: "/assistant", label: "Fina IA", icon: Sparkles },
 ];
+const SETTINGS = { href: "/reglages", label: "Réglages", icon: Settings };
+// Ordre des onglets : détermine le sens du glissement lors d'une navigation.
+const TAB_ORDER = [...NAV, SETTINGS].map((n) => n.href);
+
+/** Animation de page déclenchée seulement par les liens de navigation (types posés via `transitionTypes`). */
+const PAGE_TRANSITION = { "nav-forward": "nav-forward", "nav-back": "nav-back", default: "none" };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -50,6 +56,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (bare) return <>{mounted ? children : null}</>;
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const currentTab = TAB_ORDER.findIndex(isActive);
+  const navTypes = (href: string) => {
+    const target = TAB_ORDER.indexOf(href);
+    if (currentTab < 0 || target === currentTab) return undefined;
+    return [target > currentTab ? "nav-forward" : "nav-back"];
+  };
 
   return (
     <ShellContext.Provider value={{ openAdd, toast }}>
@@ -60,11 +72,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button onClick={() => openAdd()} className="btn btn-primary mb-3">
             <Plus size={18} /> Ajouter
           </button>
-          {[...NAV, { href: "/reglages", label: "Réglages", icon: Settings }].map(({ href, label, icon: Icon }) => (
+          {[...NAV, SETTINGS].map(({ href, label, icon: Icon }) => (
             <Link
               key={href}
               href={href}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 font-medium ${
+              transitionTypes={navTypes(href)}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 font-medium transition-colors ${
                 isActive(href) ? "bg-forest-soft text-forest" : "text-muted hover:text-ink"
               }`}
             >
@@ -75,7 +88,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="mx-auto w-full max-w-2xl px-4 md:mx-0 md:max-w-6xl md:px-8 pb-28 pt-[max(1rem,env(safe-area-inset-top))] md:pb-10 md:pt-8">
           {mounted ? (
-            children
+            <ViewTransition update={PAGE_TRANSITION} default="none">
+              <div>{children}</div>
+            </ViewTransition>
           ) : (
             <div className="space-y-4" aria-busy="true">
               <div className="h-10 w-40 animate-pulse rounded-full bg-line/60" />
@@ -90,7 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto grid max-w-lg grid-cols-5 items-center">
           {NAV.slice(0, 2).map((n) => (
-            <NavItem key={n.href} {...n} active={isActive(n.href)} />
+            <NavItem key={n.href} {...n} active={isActive(n.href)} types={navTypes(n.href)} />
           ))}
           <div className="flex justify-center">
             <button
@@ -102,7 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
           {NAV.slice(2).map((n) => (
-            <NavItem key={n.href} {...n} active={isActive(n.href)} />
+            <NavItem key={n.href} {...n} active={isActive(n.href)} types={navTypes(n.href)} />
           ))}
         </div>
       </nav>
@@ -119,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div
           key={toastState.id}
           role="status"
-          className={`fixed left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-sm font-medium shadow-lg bottom-24 md:bottom-8 ${
+          className={`toast-anim fixed left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-sm font-medium shadow-lg bottom-24 md:bottom-8 ${
             toastState.tone === "error" ? "bg-danger text-white" : "bg-ink text-paper"
           }`}
         >
@@ -130,9 +145,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function NavItem({ href, label, icon: Icon, active }: { href: string; label: string; icon: typeof Home; active: boolean }) {
+function NavItem({
+  href,
+  label,
+  icon: Icon,
+  active,
+  types,
+}: {
+  href: string;
+  label: string;
+  icon: typeof Home;
+  active: boolean;
+  types?: string[];
+}) {
   return (
-    <Link href={href} className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${active ? "text-forest" : "text-muted"}`}>
+    <Link
+      href={href}
+      transitionTypes={types}
+      className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium transition-colors ${active ? "text-forest" : "text-muted"}`}
+    >
       <Icon size={22} strokeWidth={active ? 2.4 : 1.8} />
       {label}
     </Link>
