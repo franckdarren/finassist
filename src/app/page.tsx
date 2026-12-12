@@ -70,6 +70,12 @@ export default function Dashboard() {
             )}
           </p>
         )}
+        {s && s.reservedForWishes > 0 && (
+          <p className="mt-1 text-sm opacity-90">
+            Réservé aux souhaits <span className="num">{fcfa(s.reservedForWishes)}</span> · libre{" "}
+            <strong className="num">{fcfa(s.available - s.reservedForWishes)}</strong>
+          </p>
+        )}
         {s && <DayRibbon daily={s.daily} />}
       </section>
 
@@ -208,6 +214,11 @@ function LeftoverHistory() {
               <span className="block font-medium capitalize">{monthLabel(h.month)}</span>
               <span className="block text-xs text-muted">
                 {h.inProgress ? "En cours · " : ""}disponible <span className="num">{fcfa(h.cumulative)}</span>
+                {h.saved !== 0 && (
+                  <>
+                    {" "}· épargné <span className="num">{h.saved > 0 ? "+" : ""}{fcfa(h.saved)}</span>
+                  </>
+                )}
               </span>
             </span>
             <strong className={`num shrink-0 ${h.leftover < 0 ? "text-danger" : "text-forest"}`}>

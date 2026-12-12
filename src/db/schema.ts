@@ -59,6 +59,22 @@ export const wishes = pgTable("wishes", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Journal des mouvements d'épargne des souhaits (versement > 0, retrait ou correction < 0).
+ *  La somme par souhait égale wishes.saved_amount. Ce ne sont pas des dépenses : l'argent reste disponible, il est réservé. */
+export const wishSavings = pgTable(
+  "wish_savings",
+  {
+    id: serial("id").primaryKey(),
+    wishId: integer("wish_id")
+      .notNull()
+      .references(() => wishes.id, { onDelete: "cascade" }),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    date: date("date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("wish_savings_date_idx").on(t.date), index("wish_savings_wish_idx").on(t.wishId)],
+);
+
 /** Historique des bilans / prévisions générés par Gemini. */
 export const aiReports = pgTable("ai_reports", {
   id: serial("id").primaryKey(),
@@ -80,3 +96,4 @@ export type Category = typeof categories.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type Wish = typeof wishes.$inferSelect;
 export type AiReport = typeof aiReports.$inferSelect;
+export type WishSaving = typeof wishSavings.$inferSelect;

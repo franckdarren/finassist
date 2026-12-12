@@ -1,10 +1,11 @@
 import "server-only";
-import { and, asc, desc, eq, gte, lt, lte, sql, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql, ne } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { getDb, schema } from "@/db";
 import { DEFAULT_CATEGORIES } from "./default-categories";
 import { addDays, currentMonth, daysBetween, MAX_START_DAY, monthRange, shiftMonth, todayISO } from "./format";
 
-const { categories, transactions, wishes, settings } = schema;
+const { categories, transactions, wishes, wishSavings, settings } = schema;
 
 // Promesse partagée : les requêtes simultanées du premier chargement attendent la même
 // initialisation au lieu d'insérer chacune les catégories (doublons).
@@ -62,9 +63,18 @@ export async function getSettings(): Promise<AppSettings> {
 }
 
 /** Période AAAA-MM d'une date en SQL, cohérente avec periodOf() de format.ts. */
-function periodSql(startDay: number) {
+function periodSql(startDay: number, column: AnyPgColumn = transactions.date) {
   const shift = startDay > 15 ? 1 : 0;
-  return sql<string>`to_char((${transactions.date}::date - ${startDay - 1}::int) + ${shift}::int * interval '1 month', 'YYYY-MM')`;
+  return sql<string>`to_char((${column}::date - ${startDay - 1}::int) + ${shift}::int * interval '1 month', 'YYYY-MM')`;
+}
+
+/** Épargne réservée aux souhaits encore actifs (pas encore achetés ni abandonnés). */
+async function reservedForWishes(): Promise<number> {
+  const [r] = await getDb()
+    .select({ total: sql<string>`coalesce(sum(${wishes.savedAmount}), 0)` })
+    .from(wishes)
+    .where(inArray(wishes.status, ["envie", "epargne"]));
+  return num(r.total);
 }
 
 export async function saveSettings(patch: Partial<AppSettings>) {
@@ -98,6 +108,13 @@ export async function monthStats(month: string) {
     .from(transactions)
     .where(lt(transactions.date, from));
   const carryOver = openingBalance + num(before.net);
+
+  // Épargne mise de côté pour les souhaits pendant la période (versements - retraits)
+  const [savedRow] = await db
+    .select({ total: sql<string>`coalesce(sum(${wishSavings.amount}), 0)` })
+    .from(wishSavings)
+    .where(and(gte(wishSavings.date, from), lte(wishSavings.date, to)));
+  const reserved = await reservedForWishes();
 
   const [totals] = await db
     .select({
@@ -252,6 +269,8 @@ export async function monthStats(month: string) {
     balance: num(totals.income) - expense,
     carryOver,
     available: carryOver + num(totals.income) - expense, // argent disponible = report + solde du mois
+    savedForWishes: num(savedRow.total), // épargne souhaits de la période (incluse dans le disponible)
+    reservedForWishes: reserved, // total réservé aux souhaits actifs, à ce jour
     count: num(totals.count),
     totalBudget,
     projectedExpense,
@@ -270,6 +289,7 @@ export type LeftoverMonth = {
   income: number;
   expense: number;
   leftover: number; // revenus - dépenses de la période
+  saved: number; // épargne mise de côté pour les souhaits pendant la période (partie du reste)
   cumulative: number; // argent disponible en fin de période : solde de départ + cumul des restes
   inProgress: boolean; // période en cours : le reste n'est pas définitif
 };
@@ -289,19 +309,27 @@ export async function leftoverHistory(): Promise<LeftoverMonth[]> {
     .from(transactions)
     .groupBy(sql`1`)
     .orderBy(sql`1`);
-  if (rows.length === 0) return [];
+  const savedRows = await db
+    .select({ month: periodSql(startDay, wishSavings.date), total: sql<string>`sum(${wishSavings.amount})` })
+    .from(wishSavings)
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
+  if (rows.length === 0 && savedRows.length === 0) return [];
 
   const current = currentMonth(startDay);
-  const last = rows[rows.length - 1].month > current ? rows[rows.length - 1].month : current;
+  const months = [...rows, ...savedRows].map((r) => r.month).sort();
+  const first = months[0];
+  const last = months[months.length - 1] > current ? months[months.length - 1] : current;
   const history: LeftoverMonth[] = [];
   let cumulative = openingBalance;
   // Parcourt chaque période sans trou, y compris les mois sans opération
-  for (let m = rows[0].month; m <= last; m = shiftMonth(m, 1)) {
+  for (let m = first; m <= last; m = shiftMonth(m, 1)) {
     const r = rows.find((x) => x.month === m);
     const income = num(r?.income);
     const expense = num(r?.expense);
+    const saved = num(savedRows.find((x) => x.month === m)?.total);
     cumulative += income - expense;
-    history.push({ month: m, income, expense, leftover: income - expense, cumulative, inProgress: m >= current });
+    history.push({ month: m, income, expense, leftover: income - expense, saved, cumulative, inProgress: m >= current });
   }
   return history.reverse();
 }
@@ -394,6 +422,10 @@ export async function buildAiContext(month: string) {
       solde: stats.balance,
       report_mois_precedent: stats.carryOver,
       disponible: stats.available,
+      // L'épargne des souhaits n'est pas une dépense : elle fait partie du disponible, mais est réservée
+      epargne_souhaits_du_mois: stats.savedForWishes,
+      reserve_souhaits_actifs: stats.reservedForWishes,
+      disponible_libre: stats.available - stats.reservedForWishes,
       nombre_operations: stats.count,
       budget_total: stats.totalBudget || null,
       projection_depenses_fin_de_mois: stats.projectedExpense,
@@ -404,7 +436,13 @@ export async function buildAiContext(month: string) {
     historique_reste_fin_de_mois: history
       .filter((h) => h.month <= month)
       .slice(0, 12)
-      .map((h) => ({ mois: h.month, reste: h.leftover, disponible_fin_de_periode: h.cumulative, en_cours: h.inProgress })),
+      .map((h) => ({
+        mois: h.month,
+        reste: h.leftover,
+        epargne_souhaits: h.saved,
+        disponible_fin_de_periode: h.cumulative,
+        en_cours: h.inProgress,
+      })),
     par_categorie: categoriesTable,
     revenus_par_source: stats.incomeByCategory,
     plus_grosses_depenses_du_mois: biggest.map((t) => ({

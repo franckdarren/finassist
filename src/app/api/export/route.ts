@@ -7,10 +7,11 @@ import { todayISO } from "@/lib/format";
 export const GET = handler(async (req: Request) => {
   const db = getDb();
   const format = new URL(req.url).searchParams.get("format");
-  const [categories, transactions, wishes, settings] = await Promise.all([
+  const [categories, transactions, wishes, wishSavings, settings] = await Promise.all([
     db.select().from(schema.categories).orderBy(asc(schema.categories.id)),
     db.select().from(schema.transactions).orderBy(asc(schema.transactions.date), asc(schema.transactions.id)),
     db.select().from(schema.wishes).orderBy(asc(schema.wishes.id)),
+    db.select().from(schema.wishSavings).orderBy(asc(schema.wishSavings.date), asc(schema.wishSavings.id)),
     db.select().from(schema.settings),
   ]);
   if (format === "csv") {
@@ -29,7 +30,7 @@ export const GET = handler(async (req: Request) => {
       },
     });
   }
-  return new Response(JSON.stringify({ exportedAt: new Date().toISOString(), categories, transactions, wishes, settings }, null, 2), {
+  return new Response(JSON.stringify({ exportedAt: new Date().toISOString(), categories, transactions, wishes, wishSavings, settings }, null, 2), {
     headers: {
       "Content-Type": "application/json",
       "Content-Disposition": `attachment; filename="fina-sauvegarde-${todayISO()}.json"`,
